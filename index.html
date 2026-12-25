@@ -6,92 +6,142 @@
   <title>Pokémon API Bridge</title>
   <style>
     :root { color-scheme: dark; font-family: system-ui, sans-serif; }
-    body { margin: 0; padding: 24px; background: #111827; color: #f9fafb; }
+    body { margin: 0; padding: 20px; background: #111827; color: #f9fafb; }
     main { max-width: 680px; margin: 0 auto; }
-    h1 { margin-bottom: 6px; }
-    p { color: #cbd5e1; line-height: 1.5; }
-    .panel { background: #1f2937; border: 1px solid #374151; border-radius: 16px; padding: 18px; margin-top: 18px; }
-    label { display: block; font-weight: 650; margin-bottom: 8px; }
-    input, button { font: inherit; border-radius: 10px; padding: 11px 13px; }
-    input { width: min(100%, 300px); box-sizing: border-box; background: #0f172a; color: white; border: 1px solid #64748b; }
-    button { cursor: pointer; border: 0; background: #86efac; color: #052e16; font-weight: 750; margin-left: 6px; }
+    h1 { margin: 0 0 6px; font-size: 1.45rem; }
+    p { color: #cbd5e1; line-height: 1.45; }
+    .panel { background: #1f2937; border: 1px solid #374151; border-radius: 16px; padding: 16px; margin-top: 14px; }
+    label { display: block; font-weight: 650; margin: 12px 0 6px; }
+    input, button { box-sizing: border-box; width: 100%; font: inherit; border-radius: 10px; padding: 11px 12px; }
+    input { background: #0f172a; color: white; border: 1px solid #64748b; }
+    button { cursor: pointer; border: 0; background: #86efac; color: #052e16; font-weight: 750; margin-top: 12px; }
     button:disabled { opacity: .55; cursor: wait; }
     #status { min-height: 1.5em; }
-    pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #0b1220; padding: 14px; border-radius: 10px; color: #d1fae5; }
-    .hint { font-size: .9rem; }
+    pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #0b1220; padding: 12px; border-radius: 10px; color: #d1fae5; max-height: 220px; overflow: auto; font-size: 12px; }
+    .hint { font-size: .85rem; }
   </style>
 </head>
 <body>
 <main>
-  <h1>🌱 Pokémon API Bridge</h1>
-  <p>A tiny proof-of-concept. Look up one Pokémon from PokéAPI, then send its compact data to the page that embedded this bridge.</p>
+  <h1>🌱 Pokémon Battle Data Bridge</h1>
+  <p>Fetch a Pokémon's official species battle data and, optionally, the exact mechanics for one move. The result is sent to the Yumina card that embeds this page.</p>
   <section class="panel">
     <label for="pokemon">Pokémon name or Pokédex number</label>
-    <input id="pokemon" value="bulbasaur" autocomplete="off">
-    <button id="lookup">Look up</button>
-    <p id="status" role="status">Ready. Bulbasaur is waiting.</p>
+    <input id="pokemon" value="ivysaur" autocomplete="off">
+    <label for="move">Move to inspect (optional)</label>
+    <input id="move" placeholder="e.g. vine-whip" autocomplete="off">
+    <button id="lookup">Fetch battle data</button>
+    <p id="status" role="status">Ready. Ivysaur is waiting.</p>
     <pre id="result">No Pokémon loaded yet.</pre>
-    <p class="hint">When this page is embedded in another page, a successful lookup is also sent to its parent using postMessage. The receiving page must validate the message origin and payload.</p>
+    <p class="hint">The Pokémon package includes base stats, types, abilities and learnset methods. Add a move name to include its power, accuracy, PP, category and effect details.</p>
   </section>
 </main>
 <script>
 (() => {
-  const input = document.getElementById('pokemon');
+  const pokemonInput = document.getElementById('pokemon');
+  const moveInput = document.getElementById('move');
   const button = document.getElementById('lookup');
   const status = document.getElementById('status');
   const output = document.getElementById('result');
 
-  function cleanFlavorText(entries) {
-    const english = entries.find(entry => entry.language && entry.language.name === 'en');
-    return english ? english.flavor_text.replace(/[\n\f]+/g, ' ').replace(/\s+/g, ' ').trim() : '';
+  function englishEffect(entries) {
+    const entry = (entries || []).find(x => x.language && x.language.name === 'en');
+    return entry ? entry.short_effect || entry.effect || '' : '';
+  }
+
+  async function getJson(url) {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error('PokéAPI returned HTTP ' + response.status);
+    return response.json();
   }
 
   async function lookup() {
-    const query = input.value.trim().toLowerCase();
+    const query = pokemonInput.value.trim().toLowerCase();
+    const moveQuery = moveInput.value.trim().toLowerCase().replace(/\s+/g, '-');
     if (!query) {
       status.textContent = 'Type a Pokémon name or number first.';
       return;
     }
     button.disabled = true;
-    status.textContent = 'Asking PokéAPI…';
+    status.textContent = 'Fetching Pokémon and battle data…';
     output.textContent = '';
     try {
-      const pokemonResponse = await fetch('https://pokeapi.co/api/v2/pokemon/' + encodeURIComponent(query));
-      if (!pokemonResponse.ok) throw new Error('PokéAPI returned HTTP ' + pokemonResponse.status);
-      const pokemon = await pokemonResponse.json();
-
+      const pokemon = await getJson('https://pokeapi.co/api/v2/pokemon/' + encodeURIComponent(query));
       let species = null;
       if (pokemon.species && pokemon.species.url) {
-        const speciesResponse = await fetch(pokemon.species.url);
-        if (speciesResponse.ok) species = await speciesResponse.json();
+        try { species = await getJson(pokemon.species.url); } catch (_) {}
       }
+
+      const moves = pokemon.moves.map(item => {
+        const details = item.version_group_details || [];
+        const latest = details.length ? details[details.length - 1] : null;
+        return {
+          name: item.move.name,
+          learn_method: latest && latest.move_learn_method ? latest.move_learn_method.name : 'unknown',
+          level_learned_at: latest ? latest.level_learned_at : null,
+          version_group: latest && latest.version_group ? latest.version_group.name : null
+        };
+      });
 
       const data = {
         id: pokemon.id,
         name: pokemon.name,
         types: pokemon.types.map(item => item.type.name),
+        stats: pokemon.stats.map(item => ({ name: item.stat.name, base_stat: item.base_stat })),
         abilities: pokemon.abilities.map(item => ({ name: item.ability.name, hidden: item.is_hidden })),
         height_decimetres: pokemon.height,
         weight_hectograms: pokemon.weight,
         base_experience: pokemon.base_experience,
+        moves,
+        moves_count: moves.length,
         species: species ? {
           genus: (species.genera.find(item => item.language.name === 'en') || {}).genus || '',
           habitat: species.habitat ? species.habitat.name : null,
           is_legendary: species.is_legendary,
           is_mythical: species.is_mythical,
-          flavor_text: cleanFlavorText(species.flavor_text_entries)
+          flavor_text: englishEffect(species.flavor_text_entries.map(x => ({...x, short_effect: x.flavor_text})))
         } : null,
         source: 'PokéAPI',
         retrieved_at: new Date().toISOString()
       };
 
+      if (moveQuery) {
+        try {
+          const move = await getJson('https://pokeapi.co/api/v2/move/' + encodeURIComponent(moveQuery));
+          data.move_details = {
+            id: move.id,
+            name: move.name,
+            type: move.type ? move.type.name : null,
+            power: move.power,
+            accuracy: move.accuracy,
+            pp: move.pp,
+            priority: move.priority,
+            damage_class: move.damage_class ? move.damage_class.name : null,
+            target: move.target ? move.target.name : null,
+            effect: englishEffect(move.effect_entries),
+            effect_chance: move.effect_chance,
+            ailment: move.meta && move.meta.ailment ? move.meta.ailment.name : null,
+            ailment_chance: move.meta ? move.meta.ailment_chance : null,
+            critical_hit_rate: move.meta ? move.meta.crit_rate : null,
+            drain: move.meta ? move.meta.drain : null,
+            healing: move.meta ? move.meta.healing : null,
+            flinch_chance: move.meta ? move.meta.flinch_chance : null,
+            stat_changes: (move.stat_changes || []).map(x => ({ stat: x.stat.name, change: x.change }))
+          };
+          data.move_details.learnable_by_species = moves.some(x => x.name === move.name);
+        } catch (error) {
+          data.move_lookup_error = error.message;
+        }
+      }
+
       output.textContent = JSON.stringify(data, null, 2);
-      status.textContent = 'Loaded ' + pokemon.name + ' (#' + String(pokemon.id).padStart(4, '0') + ').';
+      status.textContent = 'Loaded ' + pokemon.name + ' (#' + String(pokemon.id).padStart(4, '0') + ')' +
+        (data.move_details ? ' + ' + data.move_details.name + ' move details.' : moveQuery ? ' (move lookup failed).' : '.') ;
       if (window.parent && window.parent !== window) {
         window.parent.postMessage({ type: 'POKEMON_API_BRIDGE_DATA', version: 1, data }, '*');
         status.textContent += ' Sent to the embedding page.';
       } else {
-        status.textContent += ' Open this page inside its future Yumina embed to test the handoff.';
+        status.textContent += ' Open this page inside its Yumina embed to test the handoff.';
       }
     } catch (error) {
       status.textContent = 'Lookup failed: ' + error.message;
@@ -102,7 +152,9 @@
   }
 
   button.addEventListener('click', lookup);
-  input.addEventListener('keydown', event => { if (event.key === 'Enter') lookup(); });
+  [pokemonInput, moveInput].forEach(input => input.addEventListener('keydown', event => {
+    if (event.key === 'Enter') lookup();
+  }));
 })();
 </script>
 </body>
