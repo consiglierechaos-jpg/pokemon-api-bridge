@@ -76,11 +76,12 @@
         try { species = await getJson(pokemon.species.url); } catch (_) {}
       }
 
-      const moves = pokemon.moves.map(item => {
+      function mapMove(item, sourceSpecies) {
         const details = item.version_group_details || [];
         const latest = details.length ? details[details.length - 1] : null;
         return {
           name: item.move.name,
+          source_species: sourceSpecies,
           learn_method: latest && latest.move_learn_method ? latest.move_learn_method.name : 'unknown',
           level_learned_at: latest ? latest.level_learned_at : null,
           version_group: latest && latest.version_group ? latest.version_group.name : null,
@@ -93,7 +94,49 @@
               : 0
           }))
         };
-      });
+      }
+
+      // Walk the official evolution chain and include only this Pokémon's
+      // earlier stages, never moves from species it can evolve into.
+      async function findEvolutionPath(node, target, ancestors = []) {
+        const name = node.species && node.species.name;
+        if (name === target) return [...ancestors, name];
+        for (const next of (node.evolves_to || [])) {
+          const found = await findEvolutionPath(next, target, [...ancestors, name]);
+          if (found) return found;
+        }
+        return null;
+      }
+
+      let evolutionPath = [pokemon.species && pokemon.species.name || pokemon.name];
+      if (species && species.evolution_chain && species.evolution_chain.url) {
+        try {
+          const chain = await getJson(species.evolution_chain.url);
+          evolutionPath = await findEvolutionPath(chain.chain, species.name) || evolutionPath;
+        } catch (_) {}
+      }
+
+      const moveMap = new Map();
+      pokemon.moves.forEach(item => moveMap.set(item.move.name, mapMove(item, species?.name || pokemon.name)));
+      for (const earlierSpecies of evolutionPath.slice(0, -1)) {
+        try {
+          const earlierPokemon = await getJson('https://pokeapi.co/api/v2/pokemon/' + encodeURIComponent(earlierSpecies));
+          earlierPokemon.moves.forEach(item => {
+            const mapped = mapMove(item, earlierSpecies);
+            const existing = moveMap.get(mapped.name);
+            if (!existing) moveMap.set(mapped.name, mapped);
+            else {
+              const known = new Set(existing.version_group_details.map(d => [d.version_group, d.learn_method, d.level_learned_at].join('|')));
+              mapped.version_group_details.forEach(detail => {
+                const key = [detail.version_group, detail.learn_method, detail.level_learned_at].join('|');
+                if (!known.has(key)) existing.version_group_details.push(detail);
+              });
+              existing.source_species = [...new Set([existing.source_species, earlierSpecies])].join(',');
+            }
+          });
+        } catch (_) {}
+      }
+      const moves = [...moveMap.values()];
 
       const data = {
         id: pokemon.id,
