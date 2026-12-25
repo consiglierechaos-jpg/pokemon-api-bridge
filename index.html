@@ -167,10 +167,40 @@
     }
   });
 
-  button.addEventListener('click', lookup);
-  [pokemonInput, moveInput].forEach(input => input.addEventListener('keydown', event => {
-    if (event.key === 'Enter') lookup();
-  }));
+  let debounceTimer = null;
+  let lookupVersion = 0;
+
+  // Automatically look up after the user pauses typing.
+  [pokemonInput, moveInput].forEach(input => {
+    input.addEventListener('input', () => {
+      clearTimeout(debounceTimer);
+      lookupVersion += 1;
+      const version = lookupVersion;
+      const hasPokemon = pokemonInput.value.trim().length > 0;
+      if (!hasPokemon) {
+        status.textContent = 'Type a Pokémon name or Pokédex number…';
+        return;
+      }
+      status.textContent = 'Waiting for you to finish typing…';
+      debounceTimer = setTimeout(() => {
+        if (version === lookupVersion) lookup();
+      }, 700);
+    });
+    input.addEventListener('keydown', event => {
+      if (event.key === 'Enter') {
+        clearTimeout(debounceTimer);
+        lookupVersion += 1;
+        lookup();
+      }
+    });
+  });
+
+  button.textContent = 'Fetch now';
+  button.addEventListener('click', () => {
+    clearTimeout(debounceTimer);
+    lookupVersion += 1;
+    lookup();
+  });
 })();
 </script>
 </body>
