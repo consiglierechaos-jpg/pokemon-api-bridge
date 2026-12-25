@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pokémon API Bridge</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, sans-serif; }
+    body { margin: 0; padding: 24px; background: #111827; color: #f9fafb; }
+    main { max-width: 680px; margin: 0 auto; }
+    h1 { margin-bottom: 6px; }
+    p { color: #cbd5e1; line-height: 1.5; }
+    .panel { background: #1f2937; border: 1px solid #374151; border-radius: 16px; padding: 18px; margin-top: 18px; }
+    label { display: block; font-weight: 650; margin-bottom: 8px; }
+    input, button { font: inherit; border-radius: 10px; padding: 11px 13px; }
+    input { width: min(100%, 300px); box-sizing: border-box; background: #0f172a; color: white; border: 1px solid #64748b; }
+    button { cursor: pointer; border: 0; background: #86efac; color: #052e16; font-weight: 750; margin-left: 6px; }
+    button:disabled { opacity: .55; cursor: wait; }
+    #status { min-height: 1.5em; }
+    pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #0b1220; padding: 14px; border-radius: 10px; color: #d1fae5; }
+    .hint { font-size: .9rem; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>🌱 Pokémon API Bridge</h1>
+  <p>A tiny proof-of-concept. Look up one Pokémon from PokéAPI, then send its compact data to the page that embedded this bridge.</p>
+  <section class="panel">
+    <label for="pokemon">Pokémon name or Pokédex number</label>
+    <input id="pokemon" value="bulbasaur" autocomplete="off">
+    <button id="lookup">Look up</button>
+    <p id="status" role="status">Ready. Bulbasaur is waiting.</p>
+    <pre id="result">No Pokémon loaded yet.</pre>
+    <p class="hint">When this page is embedded in another page, a successful lookup is also sent to its parent using postMessage. The receiving page must validate the message origin and payload.</p>
+  </section>
+</main>
+<script>
+(() => {
+  const input = document.getElementById('pokemon');
+  const button = document.getElementById('lookup');
+  const status = document.getElementById('status');
+  const output = document.getElementById('result');
+
+  function cleanFlavorText(entries) {
+    const english = entries.find(entry => entry.language && entry.language.name === 'en');
+    return english ? english.flavor_text.replace(/[\n\f]+/g, ' ').replace(/\s+/g, ' ').trim() : '';
+  }
+
+  async function lookup() {
+    const query = input.value.trim().toLowerCase();
+    if (!query) {
+      status.textContent = 'Type a Pokémon name or number first.';
+      return;
+    }
+    button.disabled = true;
+    status.textContent = 'Asking PokéAPI…';
+    output.textContent = '';
+    try {
+      const pokemonResponse = await fetch('https://pokeapi.co/api/v2/pokemon/' + encodeURIComponent(query));
+      if (!pokemonResponse.ok) throw new Error('PokéAPI returned HTTP ' + pokemonResponse.status);
+      const pokemon = await pokemonResponse.json();
+
+      let species = null;
+      if (pokemon.species && pokemon.species.url) {
+        const speciesResponse = await fetch(pokemon.species.url);
+        if (speciesResponse.ok) species = await speciesResponse.json();
+      }
+
+      const data = {
+        id: pokemon.id,
+        name: pokemon.name,
+        types: pokemon.types.map(item => item.type.name),
+        abilities: pokemon.abilities.map(item => ({ name: item.ability.name, hidden: item.is_hidden })),
+        height_decimetres: pokemon.height,
+        weight_hectograms: pokemon.weight,
+        base_experience: pokemon.base_experience,
+        species: species ? {
+          genus: (species.genera.find(item => item.language.name === 'en') || {}).genus || '',
+          habitat: species.habitat ? species.habitat.name : null,
+          is_legendary: species.is_legendary,
+          is_mythical: species.is_mythical,
+          flavor_text: cleanFlavorText(species.flavor_text_entries)
+        } : null,
+        source: 'PokéAPI',
+        retrieved_at: new Date().toISOString()
+      };
+
+      output.textContent = JSON.stringify(data, null, 2);
+      status.textContent = 'Loaded ' + pokemon.name + ' (#' + String(pokemon.id).padStart(4, '0') + ').';
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'POKEMON_API_BRIDGE_DATA', version: 1, data }, '*');
+        status.textContent += ' Sent to the embedding page.';
+      } else {
+        status.textContent += ' Open this page inside its future Yumina embed to test the handoff.';
+      }
+    } catch (error) {
+      status.textContent = 'Lookup failed: ' + error.message;
+      output.textContent = 'No data received. Check the connection and try again.';
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  button.addEventListener('click', lookup);
+  input.addEventListener('keydown', event => { if (event.key === 'Enter') lookup(); });
+})();
+</script>
+</body>
+</html>
