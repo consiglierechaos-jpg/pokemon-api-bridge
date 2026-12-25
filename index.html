@@ -94,6 +94,9 @@
         base_experience: pokemon.base_experience,
         moves,
         moves_count: moves.length,
+        requested_move: moveQuery || null,
+        move_details: null,
+        move_lookup_error: null,
         species: species ? {
           genus: (species.genera.find(item => item.language.name === 'en') || {}).genus || '',
           habitat: species.habitat ? species.habitat.name : null,
@@ -136,7 +139,7 @@
 
       output.textContent = JSON.stringify(data, null, 2);
       status.textContent = 'Loaded ' + pokemon.name + ' (#' + String(pokemon.id).padStart(4, '0') + ')' +
-        (data.move_details ? ' + ' + data.move_details.name + ' move details.' : moveQuery ? ' (move lookup failed).' : '.') ;
+        (data.move_details ? ' + ' + data.move_details.name + ' move details.' : moveQuery ? ' (move lookup failed: ' + data.move_lookup_error + ').' : ' (no individual move requested).');
       if (window.parent && window.parent !== window) {
         window.parent.postMessage({ type: 'POKEMON_API_BRIDGE_DATA', version: 1, data }, '*');
         status.textContent += ' Sent to the embedding page.';
