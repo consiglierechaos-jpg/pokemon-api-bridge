@@ -32,6 +32,7 @@
     <input id="move" placeholder="e.g. vine-whip" autocomplete="off">
     <button id="lookup">Fetch battle data</button>
     <p id="status" role="status">Ready. Ivysaur is waiting.</p>
+    <button id="copy" type="button" disabled>Copy JSON</button>
     <pre id="result">No Pokémon loaded yet.</pre>
     <p class="hint">The Pokémon package includes base stats, types, abilities and learnset methods. Add a move name to include its power, accuracy, PP, category and effect details.</p>
   </section>
@@ -43,6 +44,7 @@
   const button = document.getElementById('lookup');
   const status = document.getElementById('status');
   const output = document.getElementById('result');
+  const copyButton = document.getElementById('copy');
 
   function englishEffect(entries) {
     const entry = (entries || []).find(x => x.language && x.language.name === 'en');
@@ -138,6 +140,7 @@
       }
 
       output.textContent = JSON.stringify(data, null, 2);
+      copyButton.disabled = false;
       status.textContent = 'Loaded ' + pokemon.name + ' (#' + String(pokemon.id).padStart(4, '0') + ')' +
         (data.move_details ? ' + ' + data.move_details.name + ' move details.' : moveQuery ? ' (move lookup failed: ' + data.move_lookup_error + ').' : ' (no individual move requested).');
       if (window.parent && window.parent !== window) {
@@ -153,6 +156,16 @@
       button.disabled = false;
     }
   }
+
+  copyButton.addEventListener('click', async () => {
+    if (!output.textContent || output.textContent === 'No Pokémon loaded yet.') return;
+    try {
+      await navigator.clipboard.writeText(output.textContent);
+      status.textContent = 'JSON copied to clipboard!';
+    } catch (error) {
+      status.textContent = 'Copy failed. Select the JSON and copy it manually.';
+    }
+  });
 
   button.addEventListener('click', lookup);
   [pokemonInput, moveInput].forEach(input => input.addEventListener('keydown', event => {
